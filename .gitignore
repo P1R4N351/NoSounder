@@ -1,0 +1,12 @@
+build/
+firmware/build/
+firmware/sdkconfig
+firmware/sdkconfig.old
+nosounder_verify
+nosounder_verify_asan
+*.o
+*.bin
+*.dSYM/
+._*
+__pycache__/
+*.pyc

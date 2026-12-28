@@ -1,0 +1,320 @@
+{
+  "bands": [
+    {
+      "ok": true,
+      "ver": "1.0.0",
+      "f_khz": 2120000,
+      "pci": 156,
+      "nprb": 100,
+      "ports": 4,
+      "tdd": false,
+      "gain": 48,
+      "corr_ppb": -2462,
+      "n_frames": 128,
+      "n_valid": 125,
+      "valid_pct": 97.66,
+      "sinr_db": 16.13,
+      "cap_ms": 1270.0,
+      "pdp_noise_db": -33.73,
+      "tau_mean_ns": 3.63,
+      "tau_rms_ns": 52.32,
+      "tau_max20_ns": 168.19,
+      "bc_50_mhz": 3.863,
+      "bc_90_mhz": 1.511,
+      "taps": [
+        {
+          "ns": 0.0,
+          "m": 0.0,
+          "db": 0.0
+        }
+      ],
+      "mimo": {
+        "ports": 4,
+        "rel_db": [
+          0.0,
+          4.55,
+          -4.01,
+          2.17
+        ],
+        "skew_ns": [
+          0.0,
+          6.73,
+          8.9,
+          14.25
+        ],
+        "corr": [
+          0.963,
+          0.84,
+          0.864,
+          0.877,
+          0.935,
+          0.939
+        ],
+        "eig": [
+          0.9498,
+          0.0419,
+          0.0048,
+          0.0034
+        ],
+        "cond_db": 24.41,
+        "eff_rank": 1.255,
+        "cap_siso": 4.886,
+        "cap_mrt": 7.512,
+        "mrt_gain": 2.626,
+        "arr_db": 7.7,
+        "xpol_mode": 1,
+        "co_corr": 0.951,
+        "x_corr": 0.879
+      },
+      "dd": {
+        "k_dd_db": 3.4,
+        "k_env_db": 15.96,
+        "nu_rms_hz": 16.118,
+        "tc_50_s": 0.089,
+        "rho_1s": 0.615,
+        "dyn_det": true,
+        "dyn_hz": -17.188,
+        "dyn_ns": -43.4,
+        "dyn_snr_db": 38.53,
+        "lo_ph_rms_rad": 37.546
+      }
+    },
+    {
+      "ok": true,
+      "ver": "1.0.0",
+      "f_khz": 1937500,
+      "pci": 156,
+      "nprb": 75,
+      "ports": 2,
+      "tdd": false,
+      "gain": 52,
+      "corr_ppb": -2934,
+      "n_frames": 128,
+      "n_valid": 128,
+      "valid_pct": 100.0,
+      "sinr_db": 12.59,
+      "cap_ms": 1270.0,
+      "pdp_noise_db": -25.66,
+      "tau_mean_ns": 90.58,
+      "tau_rms_ns": 116.03,
+      "tau_max20_ns": 434.03,
+      "bc_50_mhz": 1.058,
+      "bc_90_mhz": 0.449,
+      "taps": [
+        {
+          "ns": 0.0,
+          "m": 0.0,
+          "db": 0.0
+        }
+      ],
+      "mimo": {
+        "ports": 2,
+        "rel_db": [
+          0.0,
+          5.01,
+          0.0,
+          0.0
+        ],
+        "skew_ns": [
+          0.0,
+          8.2,
+          0.0,
+          0.0
+        ],
+        "corr": [
+          0.941,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "eig": [
+          0.9788,
+          0.0212,
+          0.0,
+          0.0
+        ],
+        "cond_db": 16.65,
+        "eff_rank": 1.108,
+        "cap_siso": 4.854,
+        "cap_mrt": 6.974,
+        "mrt_gain": 2.12,
+        "arr_db": 6.2,
+        "xpol_mode": 0,
+        "co_corr": 0.0,
+        "x_corr": 0.0
+      },
+      "dd": {
+        "k_dd_db": 4.41,
+        "k_env_db": 13.69,
+        "nu_rms_hz": 10.53,
+        "tc_50_s": 0.196,
+        "rho_1s": 0.033,
+        "dyn_det": true,
+        "dyn_hz": 1.562,
+        "dyn_ns": -86.81,
+        "dyn_snr_db": 37.29,
+        "lo_ph_rms_rad": 16.599
+      }
+    },
+    {
+      "ok": true,
+      "ver": "1.0.0",
+      "f_khz": 2605000,
+      "pci": 156,
+      "nprb": 100,
+      "ports": 4,
+      "tdd": true,
+      "gain": 48,
+      "corr_ppb": -3088,
+      "n_frames": 128,
+      "n_valid": 123,
+      "valid_pct": 96.09,
+      "sinr_db": 21.61,
+      "cap_ms": 1270.0,
+      "pdp_noise_db": -35.21,
+      "tau_mean_ns": 12.81,
+      "tau_rms_ns": 71.92,
+      "tau_max20_ns": 249.57,
+      "bc_50_mhz": 1.354,
+      "bc_90_mhz": 0.549,
+      "taps": [
+        {
+          "ns": 0.0,
+          "m": 0.0,
+          "db": 0.0
+        }
+      ],
+      "mimo": {
+        "ports": 4,
+        "rel_db": [
+          0.0,
+          1.7,
+          -2.51,
+          1.24
+        ],
+        "skew_ns": [
+          0.0,
+          -1.65,
+          -144.09,
+          -14.7
+        ],
+        "corr": [
+          0.985,
+          0.931,
+          0.959,
+          0.936,
+          0.965,
+          0.981
+        ],
+        "eig": [
+          0.9738,
+          0.02,
+          0.0039,
+          0.0023
+        ],
+        "cond_db": 26.33,
+        "eff_rank": 1.15,
+        "cap_siso": 4.987,
+        "cap_mrt": 7.112,
+        "mrt_gain": 2.126,
+        "arr_db": 6.4,
+        "xpol_mode": 1,
+        "co_corr": 0.983,
+        "x_corr": 0.948
+      },
+      "dd": {
+        "k_dd_db": -1.87,
+        "k_env_db": 22.58,
+        "nu_rms_hz": 21.3,
+        "tc_50_s": 0.01,
+        "rho_1s": 0.133,
+        "dyn_det": true,
+        "dyn_hz": -21.094,
+        "dyn_ns": -130.21,
+        "dyn_snr_db": 46.86,
+        "lo_ph_rms_rad": 11.339
+      }
+    },
+    {
+      "ok": true,
+      "ver": "1.0.0",
+      "f_khz": 2650000,
+      "pci": 156,
+      "nprb": 100,
+      "ports": 4,
+      "tdd": false,
+      "gain": 52,
+      "corr_ppb": -3161,
+      "n_frames": 128,
+      "n_valid": 124,
+      "valid_pct": 96.88,
+      "sinr_db": 14.6,
+      "cap_ms": 1270.0,
+      "pdp_noise_db": -29.85,
+      "tau_mean_ns": 19.64,
+      "tau_rms_ns": 72.71,
+      "tau_max20_ns": 244.14,
+      "bc_50_mhz": 2.074,
+      "bc_90_mhz": 0.847,
+      "taps": [
+        {
+          "ns": 0.0,
+          "m": 0.0,
+          "db": 0.0
+        }
+      ],
+      "mimo": {
+        "ports": 4,
+        "rel_db": [
+          0.0,
+          0.71,
+          -7.09,
+          -12.44
+        ],
+        "skew_ns": [
+          0.0,
+          0.5,
+          3.67,
+          4.54
+        ],
+        "corr": [
+          0.965,
+          0.828,
+          0.708,
+          0.819,
+          0.688,
+          0.716
+        ],
+        "eig": [
+          0.9496,
+          0.0274,
+          0.014,
+          0.009
+        ],
+        "cond_db": 20.23,
+        "eff_rank": 1.284,
+        "cap_siso": 4.958,
+        "cap_mrt": 6.26,
+        "mrt_gain": 1.302,
+        "arr_db": 3.86,
+        "xpol_mode": 1,
+        "co_corr": 0.841,
+        "x_corr": 0.76
+      },
+      "dd": {
+        "k_dd_db": 3.58,
+        "k_env_db": 16.8,
+        "nu_rms_hz": 14.713,
+        "tc_50_s": 0.06,
+        "rho_1s": 0.069,
+        "dyn_det": true,
+        "dyn_hz": 22.656,
+        "dyn_ns": 43.4,
+        "dyn_snr_db": 36.47,
+        "lo_ph_rms_rad": 15.635
+      }
+    }
+  ]
+}
