@@ -13,7 +13,29 @@
 #define NS_C_M_S  299792458.0f
 #define NS_SNR_15 31.6227766016837933
 
-static float safe_f(float v) { return isfinite(v) ? v : 0.0f; }
+static int fmt_opt_f(char *buf, int max_len, int pos, float v, int dec)
+{
+	if (pos < 0 || pos >= max_len) return -1;
+	const size_t rem = (size_t)(max_len - pos);
+	const int w = isfinite(v) ? snprintf(buf + pos, rem, "%.*f", dec, (double)v)
+				  : snprintf(buf + pos, rem, "null");
+	if (w < 0 || (size_t)w >= rem) return -1;
+	return pos + w;
+}
+
+static bool pdp_has_near_tie(const float *p, int n, int pk, float pv)
+{
+	const float tie_thr = pv * 0.70794578f; /* -1.5 dB relative to primary peak */
+	for (int off = 10; off < n - 10; off++) {
+		const int idx = (pk + off) & (n - 1);
+		const int im = (idx + n - 1) & (n - 1);
+		const int ip = (idx + 1) & (n - 1);
+		if (p[idx] >= tie_thr && p[idx] >= p[im] && p[idx] >= p[ip]) {
+			return true;
+		}
+	}
+	return false;
+}
 
 static float pdp_peak_sub(const float *p, int n, int *pk_out, float *val_out)
 {
@@ -82,12 +104,21 @@ static void compute_pdp_metrics(const nosounder_ws_t *ws, int ports,
 	float pv0 = 0.0f;
 	const float pk0_sub = pdp_peak_sub(ws->pdp_port[0], NOSOUNDER_CIR_NFFT, &pk0, &pv0);
 	out->mimo.port_skew_ns[0] = 0.0f;
+	out->mimo.skew_ambig_mask = 0U;
 	for (int p = 1; p < ports; p++) {
-		const float pkp = pdp_peak_sub(ws->pdp_port[p], NOSOUNDER_CIR_NFFT, NULL, NULL);
+		int pkp_i = 0;
+		float pvp = 0.0f;
+		const float pkp = pdp_peak_sub(ws->pdp_port[p], NOSOUNDER_CIR_NFFT, &pkp_i, &pvp);
+		if (pdp_has_near_tie(ws->pdp_port[p], NOSOUNDER_CIR_NFFT, pkp_i, pvp)) {
+			out->mimo.skew_ambig_mask |= (uint8_t)(1U << p);
+		}
 		float d = pkp - pk0_sub;
 		if (d > (float)(NOSOUNDER_CIR_NFFT / 2)) d -= (float)NOSOUNDER_CIR_NFFT;
 		if (d < -(float)(NOSOUNDER_CIR_NFFT / 2)) d += (float)NOSOUNDER_CIR_NFFT;
 		out->mimo.port_skew_ns[p] = d * bin_ns;
+	}
+	if (pdp_has_near_tie(ws->pdp_port[0], NOSOUNDER_CIR_NFFT, pk0, pv0)) {
+		out->mimo.skew_ambig_mask |= 1U;
 	}
 	double nsum = 0.0;
 	int ncnt = 0;
@@ -204,19 +235,22 @@ static void jacobi_hermitian(int n, double re[4][4], double im[4][4], double eig
 
 static void fill_mimo_pairing(nosounder_mimo_t *m)
 {
-	if (m->ports < 4) { m->xpol_pair_mode = 0U; return; }
+	if (m->ports < 4) { m->xpol_pair_mode = 0U; m->pair_margin = 0.0f; return; }
 	const float *c = m->corr_mag;
 	const float s1 = 0.5f * (c[0] + c[5]); /* (0,1)+(2,3) */
 	const float s2 = 0.5f * (c[1] + c[4]); /* (0,2)+(1,3) */
 	const float s3 = 0.5f * (c[2] + c[3]); /* (0,3)+(1,2) */
 	if (s1 >= s2 && s1 >= s3) {
 		m->xpol_pair_mode = 1U; m->co_pol_corr = s1;
+		m->pair_margin = s1 - ((s2 >= s3) ? s2 : s3);
 		m->x_pol_corr = 0.25f * (c[1] + c[2] + c[3] + c[4]);
 	} else if (s2 >= s1 && s2 >= s3) {
 		m->xpol_pair_mode = 2U; m->co_pol_corr = s2;
+		m->pair_margin = s2 - ((s1 >= s3) ? s1 : s3);
 		m->x_pol_corr = 0.25f * (c[0] + c[2] + c[3] + c[5]);
 	} else {
 		m->xpol_pair_mode = 3U; m->co_pol_corr = s3;
+		m->pair_margin = s3 - ((s1 >= s2) ? s1 : s2);
 		m->x_pol_corr = 0.25f * (c[0] + c[1] + c[4] + c[5]);
 	}
 }
@@ -395,17 +429,43 @@ static float greenstein_k_db(const nosounder_ws_t *ws, int nprb, int n_frames)
 	return db;
 }
 
+static float compute_sym0_rms_ns(const nosounder_ws_t *ws, int n_frames)
+{
+	double st = 0.0, sx = 0.0, stt = 0.0, stx = 0.0;
+	int cnt = 0;
+	for (int k = 0; k < n_frames; k++) {
+		if (!ws->frame_ok[k]) continue;
+		const double x = ws->frame_sym0[k] - ws->sym0_ref;
+		st += (double)k; sx += x; stt += (double)k * (double)k; stx += (double)k * x;
+		cnt++;
+	}
+	if (cnt < 4) return NAN;
+	const double den = (double)cnt * stt - st * st;
+	const double b = (fabs(den) > 1e-12) ? (((double)cnt * stx - st * sx) / den) : 0.0;
+	const double a0 = (sx - b * st) / (double)cnt;
+	double r2 = 0.0;
+	for (int k = 0; k < n_frames; k++) {
+		if (!ws->frame_ok[k]) continue;
+		const double e = (ws->frame_sym0[k] - ws->sym0_ref) - (a0 + b * (double)k);
+		r2 += e * e;
+	}
+	return (float)(sqrt(r2 / (double)cnt) * (1.0e9 / NOVSA_FS_40M));
+}
+
 static void compute_temporal_corr(const nosounder_ws_t *ws, int n_frames,
 				  double frame_dt_s, nosounder_dd_t *dd)
 {
-	float tc = (float)(n_frames - 1) * (float)frame_dt_s;
-	float rho_1s = 0.0f, prev = 1.0f;
+	float tc = NAN, rho_1s = NAN;
+	float prev_rho = 1.0f;
+	int prev_lag = 0;
 	bool got_tc = false;
 	const int max_lag = (n_frames > 100) ? 100 : (n_frames / 2);
 	for (int lag = 1; lag <= max_lag; lag++) {
 		double sr = 0.0, si = 0.0, ea = 0.0, eb = 0.0;
+		int pairs = 0;
 		for (int k = 0; k + lag < n_frames; k++) {
 			if (!ws->frame_ok[k] || !ws->frame_ok[k + lag]) continue;
+			pairs++;
 			for (int d = 0; d < 16; d++) {
 				const double ar = ws->cir_self_re[d][k], ai = ws->cir_self_im[d][k];
 				const double br = ws->cir_self_re[d][k + lag], bi = ws->cir_self_im[d][k + lag];
@@ -414,15 +474,18 @@ static void compute_temporal_corr(const nosounder_ws_t *ws, int n_frames,
 			}
 		}
 		const double den = sqrt(ea * eb);
-		const float rho = (den > 1e-12) ? (float)(hypot(sr, si) / den) : 0.0f;
+		if (pairs == 0 || den <= 1e-12) continue;
+		const float rho = (float)(hypot(sr, si) / den);
 		if (!got_tc && rho < 0.50f) {
-			const float dp = (prev > rho) ? (prev - rho) : 1e-6f;
-			tc = ((float)(lag - 1) + (prev - 0.50f) / dp) * (float)frame_dt_s;
+			const float dp = (prev_rho > rho) ? (prev_rho - rho) : 1e-6f;
+			tc = ((float)prev_lag + (float)(lag - prev_lag) * (prev_rho - 0.50f) / dp) * (float)frame_dt_s;
 			got_tc = true;
 		}
-		if (lag == max_lag) rho_1s = rho;
-		prev = rho;
+		rho_1s = rho;
+		prev_rho = rho;
+		prev_lag = lag;
 	}
+	if (!got_tc && prev_lag > 0) tc = (float)prev_lag * (float)frame_dt_s;
 	dd->tc_50_s = tc;
 	dd->rho_t_1s = rho_1s;
 }
@@ -454,6 +517,8 @@ static void score_dd_map(nosounder_ws_t *ws, int n_frames, double frame_dt_s,
 {
 	const float df_hz = (float)(1.0 / ((double)NOSOUNDER_N_FRAMES * frame_dt_s));
 	const float dbin_ns = (float)(1.0e9 / ((double)NOSOUNDER_DD_NFFT * 90000.0));
+	/* Scale near-DC Hann mainlobe guard for zero-padded n_frames < N_FRAMES. */
+	const int dc_guard = ((2 * NOSOUNDER_N_FRAMES + n_frames - 1) / n_frames) - 1;
 	float *buf = ws->lte_ws.fft_buf;
 	const float dd_noise = dd_doppler_noise(ws, n_frames);
 	double p_coh = 0.0, p_diff = 0.0, nu_num = 0.0, nu_den = 0.0;
@@ -467,19 +532,18 @@ static void score_dd_map(nosounder_ws_t *ws, int n_frames, double frame_dt_s,
 		novsa_fft_radix2(buf, NOSOUNDER_N_FRAMES, -1);
 		float s0 = 0.0f;
 		for (int v = 0; v < NOSOUNDER_N_FRAMES; v++) {
-			if (v <= 1 || v >= NOSOUNDER_N_FRAMES - 1) {
-				s0 += buf[2 * v] * buf[2 * v] + buf[2 * v + 1] * buf[2 * v + 1];
-			}
+			const int sv = (v > NOSOUNDER_N_FRAMES / 2) ? (v - NOSOUNDER_N_FRAMES) : v;
+			if (abs(sv) <= dc_guard) s0 += buf[2 * v] * buf[2 * v] + buf[2 * v + 1] * buf[2 * v + 1];
 		}
-		const float clutter_thr = s0 * 0.001f; /* -30 dB static-clutter sidelobe guard */
+		const float clutter_thr = s0 * 0.001f;
 		for (int v = 0; v < NOSOUNDER_N_FRAMES; v++) {
 			const float e = buf[2 * v] * buf[2 * v] + buf[2 * v + 1] * buf[2 * v + 1];
 			const int sv = (v > NOSOUNDER_N_FRAMES / 2) ? (v - NOSOUNDER_N_FRAMES) : v;
-			if (d < 32 && e > dd_noise * 8.0f && (abs(sv) <= 1 || e > clutter_thr)) {
+			if (d < 32 && e > dd_noise * 8.0f && (abs(sv) <= dc_guard || e > clutter_thr)) {
 				const double hz = (double)sv * (double)df_hz;
 				nu_num += (double)e * hz * hz; nu_den += (double)e;
 			}
-			if (abs(sv) >= 2 && e > clutter_thr) {
+			if (abs(sv) > dc_guard && e > clutter_thr) {
 				const float snr = 10.0f * log10f(fmaxf(e, 1e-12f) / dd_noise);
 				if (snr > best_snr) {
 					best_snr = snr; best_hz = (float)sv * df_hz;
@@ -489,8 +553,9 @@ static void score_dd_map(nosounder_ws_t *ws, int n_frames, double frame_dt_s,
 		}
 		if (d < 24 && s0 > dd_noise * 10.0f) {
 			for (int v = 0; v < NOSOUNDER_N_FRAMES; v++) {
+				const int sv = (v > NOSOUNDER_N_FRAMES / 2) ? (v - NOSOUNDER_N_FRAMES) : v;
 				const float e = fmaxf((buf[2 * v] * buf[2 * v] + buf[2 * v + 1] * buf[2 * v + 1]) - dd_noise, 0.0f);
-				if (v <= 1 || v >= NOSOUNDER_N_FRAMES - 1) p_coh += (double)e;
+				if (abs(sv) <= dc_guard) p_coh += (double)e;
 				else p_diff += (double)e;
 			}
 		}
@@ -547,6 +612,7 @@ static void compute_dd_analysis(nosounder_ws_t *ws, int nprb, int n_frames,
 	}
 	interp_missing_cir(ws, n_frames);
 	dd->lo_phase_rms_rad = compute_lo_phase_rms(ws, n_frames);
+	dd->sym0_rms_ns = compute_sym0_rms_ns(ws, n_frames);
 	dd->k_env_db = greenstein_k_db(ws, nprb, n_frames);
 	compute_temporal_corr(ws, n_frames, frame_dt_s, dd);
 	score_dd_map(ws, n_frames, frame_dt_s, dd);
@@ -579,60 +645,95 @@ int nosounder_analyze_band(nosounder_ws_t *ws, const novsa_cell_t *cell,
 	return 0;
 }
 
+static int fmt_s(char *buf, int max_len, int pos, const char *s)
+{
+	if (pos < 0 || pos >= max_len || !s) return -1;
+	const size_t rem = (size_t)(max_len - pos);
+	const int w = snprintf(buf + pos, rem, "%s", s);
+	if (w < 0 || (size_t)w >= rem) return -1;
+	return pos + w;
+}
+
+static int fmt_farr(char *buf, int max_len, int pos, const float *a, int n, int dec)
+{
+	pos = fmt_s(buf, max_len, pos, "[");
+	for (int i = 0; i < n && pos >= 0; i++) {
+		if (i > 0) pos = fmt_s(buf, max_len, pos, ",");
+		pos = fmt_opt_f(buf, max_len, pos, a[i], dec);
+	}
+	return fmt_s(buf, max_len, pos, "]");
+}
+
+static int fmt_mimo_dd_json(const nosounder_band_res_t *r, char *buf, int max_len, int p)
+{
+	const nosounder_mimo_t *m = &r->mimo;
+	const nosounder_dd_t *d = &r->dd;
+	p = fmt_s(buf, max_len, p, "],\"mimo\":{\"ports\":");
+	if (p < 0 || p >= max_len) return -1;
+	const int w0 = snprintf(buf + p, (size_t)(max_len - p), "%d,\"rel_db\":", m->ports);
+	if (w0 < 0 || w0 >= max_len - p) return -1;
+	p = fmt_farr(buf, max_len, p + w0, m->port_rel_db, 4, 2);
+	p = fmt_s(buf, max_len, p, ",\"skew_ns\":"); p = fmt_farr(buf, max_len, p, m->port_skew_ns, 4, 2);
+	p = fmt_s(buf, max_len, p, ",\"skew_ambig\":");
+	if (p < 0 || p >= max_len) return -1;
+	const int wa = snprintf(buf + p, (size_t)(max_len - p), "%u,\"corr\":", (unsigned)m->skew_ambig_mask);
+	if (wa < 0 || wa >= max_len - p) return -1;
+	p = fmt_farr(buf, max_len, p + wa, m->corr_mag, 6, 3);
+	p = fmt_s(buf, max_len, p, ",\"eig\":"); p = fmt_farr(buf, max_len, p, m->eig_frac, 4, 4);
+	p = fmt_s(buf, max_len, p, ",\"cond_db\":"); p = fmt_opt_f(buf, max_len, p, m->cond_db, 2);
+	p = fmt_s(buf, max_len, p, ",\"eff_rank\":"); p = fmt_opt_f(buf, max_len, p, m->eff_rank, 3);
+	p = fmt_s(buf, max_len, p, ",\"cap_siso\":"); p = fmt_opt_f(buf, max_len, p, m->cap_siso_bps_hz, 3);
+	p = fmt_s(buf, max_len, p, ",\"cap_mrt\":"); p = fmt_opt_f(buf, max_len, p, m->cap_mrt_bps_hz, 3);
+	p = fmt_s(buf, max_len, p, ",\"mrt_gain\":"); p = fmt_opt_f(buf, max_len, p, m->mrt_gain_bps_hz, 3);
+	p = fmt_s(buf, max_len, p, ",\"arr_db\":"); p = fmt_opt_f(buf, max_len, p, m->array_gain_db, 2);
+	p = fmt_s(buf, max_len, p, ",\"xpol_mode\":");
+	if (p < 0 || p >= max_len) return -1;
+	const int w1 = snprintf(buf + p, (size_t)(max_len - p), "%u,\"pair_margin\":", (unsigned)m->xpol_pair_mode);
+	if (w1 < 0 || w1 >= max_len - p) return -1;
+	p = fmt_opt_f(buf, max_len, p + w1, m->pair_margin, 3);
+	p = fmt_s(buf, max_len, p, ",\"co_corr\":"); p = fmt_opt_f(buf, max_len, p, m->co_pol_corr, 3);
+	p = fmt_s(buf, max_len, p, ",\"x_corr\":"); p = fmt_opt_f(buf, max_len, p, m->x_pol_corr, 3);
+	p = fmt_s(buf, max_len, p, "},\"dd\":{\"k_dd_db\":"); p = fmt_opt_f(buf, max_len, p, d->k_dd_db, 2);
+	p = fmt_s(buf, max_len, p, ",\"k_env_db\":"); p = fmt_opt_f(buf, max_len, p, d->k_env_db, 2);
+	p = fmt_s(buf, max_len, p, ",\"nu_rms_hz\":"); p = fmt_opt_f(buf, max_len, p, d->doppler_rms_hz, 3);
+	p = fmt_s(buf, max_len, p, ",\"tc_50_s\":"); p = fmt_opt_f(buf, max_len, p, d->tc_50_s, 3);
+	p = fmt_s(buf, max_len, p, ",\"rho_1s\":"); p = fmt_opt_f(buf, max_len, p, d->rho_t_1s, 3);
+	p = fmt_s(buf, max_len, p, d->dyn_detected ? ",\"dyn_det\":true,\"dyn_hz\":" : ",\"dyn_det\":false,\"dyn_hz\":");
+	p = fmt_opt_f(buf, max_len, p, d->top_dyn_hz, 3);
+	p = fmt_s(buf, max_len, p, ",\"dyn_ns\":"); p = fmt_opt_f(buf, max_len, p, d->top_dyn_delay_ns, 2);
+	p = fmt_s(buf, max_len, p, ",\"dyn_snr_db\":"); p = fmt_opt_f(buf, max_len, p, d->top_dyn_snr_db, 2);
+	p = fmt_s(buf, max_len, p, ",\"lo_ph_rms_rad\":"); p = fmt_opt_f(buf, max_len, p, d->lo_phase_rms_rad, 3);
+	p = fmt_s(buf, max_len, p, ",\"sym0_rms_ns\":"); p = fmt_opt_f(buf, max_len, p, d->sym0_rms_ns, 3);
+	return fmt_s(buf, max_len, p, "}}");
+}
+
 int nosounder_format_band_json(const nosounder_band_res_t *r, char *buf, int max_len)
 {
 	if (!r || !buf || max_len < 64) return -1;
-	int pos = snprintf(buf, (size_t)max_len,
+	int p = snprintf(buf, (size_t)max_len,
 		"{\"ok\":%s,\"ver\":\"" NOSOUNDER_VERSION "\",\"f_khz\":%lu,\"pci\":%d,\"nprb\":%d,"
 		"\"ports\":%d,\"tdd\":%s,\"gain\":%d,\"corr_ppb\":%ld,"
-		"\"n_frames\":%d,\"n_valid\":%d,\"valid_pct\":%.2f,\"sinr_db\":%.2f,\"cap_ms\":%.1f,"
-		"\"pdp_noise_db\":%.2f,\"tau_mean_ns\":%.2f,\"tau_rms_ns\":%.2f,\"tau_max20_ns\":%.2f,"
-		"\"bc_50_mhz\":%.3f,\"bc_90_mhz\":%.3f,\"taps\":[",
+		"\"n_frames\":%d,\"n_valid\":%d,\"valid_pct\":",
 		r->ok ? "true" : "false", (unsigned long)r->carrier_khz, r->pci, r->nprb,
 		r->ports, r->tdd ? "true" : "false", r->gain, (long)r->corr_ppb,
-		r->n_frames, r->n_valid, (double)safe_f(r->valid_pct), (double)safe_f(r->mean_sinr_db),
-		(double)safe_f(r->capture_ms), (double)safe_f(r->pdp_noise_db),
-		(double)safe_f(r->tau_mean_ns), (double)safe_f(r->tau_rms_ns),
-		(double)safe_f(r->tau_max20_ns), (double)safe_f(r->bc_50_mhz),
-		(double)safe_f(r->bc_90_mhz));
-	for (int i = 0; i < r->n_taps && pos > 0 && pos < max_len; i++) {
-		pos += snprintf(buf + pos, (size_t)(max_len - pos),
-			"%s{\"ns\":%.2f,\"m\":%.2f,\"db\":%.2f}", (i > 0) ? "," : "",
-			(double)safe_f(r->taps[i].excess_ns), (double)safe_f(r->taps[i].excess_m),
-			(double)safe_f(r->taps[i].rel_db));
+		r->n_frames, r->n_valid);
+	if (p < 0 || p >= max_len) return -1;
+	p = fmt_opt_f(buf, max_len, p, r->valid_pct, 2);
+	p = fmt_s(buf, max_len, p, ",\"sinr_db\":"); p = fmt_opt_f(buf, max_len, p, r->mean_sinr_db, 2);
+	p = fmt_s(buf, max_len, p, ",\"cap_ms\":"); p = fmt_opt_f(buf, max_len, p, r->capture_ms, 1);
+	p = fmt_s(buf, max_len, p, ",\"pdp_noise_db\":"); p = fmt_opt_f(buf, max_len, p, r->pdp_noise_db, 2);
+	p = fmt_s(buf, max_len, p, ",\"tau_mean_ns\":"); p = fmt_opt_f(buf, max_len, p, r->tau_mean_ns, 2);
+	p = fmt_s(buf, max_len, p, ",\"tau_rms_ns\":"); p = fmt_opt_f(buf, max_len, p, r->tau_rms_ns, 2);
+	p = fmt_s(buf, max_len, p, ",\"tau_max20_ns\":"); p = fmt_opt_f(buf, max_len, p, r->tau_max20_ns, 2);
+	p = fmt_s(buf, max_len, p, ",\"bc_50_mhz\":"); p = fmt_opt_f(buf, max_len, p, r->bc_50_mhz, 3);
+	p = fmt_s(buf, max_len, p, ",\"bc_90_mhz\":"); p = fmt_opt_f(buf, max_len, p, r->bc_90_mhz, 3);
+	p = fmt_s(buf, max_len, p, ",\"taps\":[");
+	for (int i = 0; i < r->n_taps && p >= 0; i++) {
+		if (i > 0) p = fmt_s(buf, max_len, p, ",");
+		p = fmt_s(buf, max_len, p, "{\"ns\":"); p = fmt_opt_f(buf, max_len, p, r->taps[i].excess_ns, 2);
+		p = fmt_s(buf, max_len, p, ",\"m\":"); p = fmt_opt_f(buf, max_len, p, r->taps[i].excess_m, 2);
+		p = fmt_s(buf, max_len, p, ",\"db\":"); p = fmt_opt_f(buf, max_len, p, r->taps[i].rel_db, 2);
+		p = fmt_s(buf, max_len, p, "}");
 	}
-	if (pos > 0 && pos < max_len) {
-		const nosounder_mimo_t *m = &r->mimo;
-		const nosounder_dd_t *d = &r->dd;
-		pos += snprintf(buf + pos, (size_t)(max_len - pos),
-			"],\"mimo\":{\"ports\":%d,\"rel_db\":[%.2f,%.2f,%.2f,%.2f],"
-			"\"skew_ns\":[%.2f,%.2f,%.2f,%.2f],"
-			"\"corr\":[%.3f,%.3f,%.3f,%.3f,%.3f,%.3f],"
-			"\"eig\":[%.4f,%.4f,%.4f,%.4f],\"cond_db\":%.2f,\"eff_rank\":%.3f,"
-			"\"cap_siso\":%.3f,\"cap_mrt\":%.3f,\"mrt_gain\":%.3f,\"arr_db\":%.2f,"
-			"\"xpol_mode\":%u,\"co_corr\":%.3f,\"x_corr\":%.3f},"
-			"\"dd\":{\"k_dd_db\":%.2f,\"k_env_db\":%.2f,\"nu_rms_hz\":%.3f,"
-			"\"tc_50_s\":%.3f,\"rho_1s\":%.3f,\"dyn_det\":%s,\"dyn_hz\":%.3f,"
-			"\"dyn_ns\":%.2f,\"dyn_snr_db\":%.2f,\"lo_ph_rms_rad\":%.3f}}",
-			m->ports, (double)safe_f(m->port_rel_db[0]), (double)safe_f(m->port_rel_db[1]),
-			(double)safe_f(m->port_rel_db[2]), (double)safe_f(m->port_rel_db[3]),
-			(double)safe_f(m->port_skew_ns[0]), (double)safe_f(m->port_skew_ns[1]),
-			(double)safe_f(m->port_skew_ns[2]), (double)safe_f(m->port_skew_ns[3]),
-			(double)safe_f(m->corr_mag[0]), (double)safe_f(m->corr_mag[1]),
-			(double)safe_f(m->corr_mag[2]), (double)safe_f(m->corr_mag[3]),
-			(double)safe_f(m->corr_mag[4]), (double)safe_f(m->corr_mag[5]),
-			(double)safe_f(m->eig_frac[0]), (double)safe_f(m->eig_frac[1]),
-			(double)safe_f(m->eig_frac[2]), (double)safe_f(m->eig_frac[3]),
-			(double)safe_f(m->cond_db), (double)safe_f(m->eff_rank),
-			(double)safe_f(m->cap_siso_bps_hz), (double)safe_f(m->cap_mrt_bps_hz),
-			(double)safe_f(m->mrt_gain_bps_hz), (double)safe_f(m->array_gain_db),
-			(unsigned)m->xpol_pair_mode, (double)safe_f(m->co_pol_corr),
-			(double)safe_f(m->x_pol_corr), (double)safe_f(d->k_dd_db),
-			(double)safe_f(d->k_env_db), (double)safe_f(d->doppler_rms_hz),
-			(double)safe_f(d->tc_50_s), (double)safe_f(d->rho_t_1s),
-			d->dyn_detected ? "true" : "false", (double)safe_f(d->top_dyn_hz),
-			(double)safe_f(d->top_dyn_delay_ns), (double)safe_f(d->top_dyn_snr_db),
-			(double)safe_f(d->lo_phase_rms_rad));
-	}
-	return pos;
+	return fmt_mimo_dd_json(r, buf, max_len, p);
 }

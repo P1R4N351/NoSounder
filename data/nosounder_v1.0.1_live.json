@@ -1,0 +1,271 @@
+{
+  "version": "1.0.1",
+  "board": "M5StickS3 (ESP32-S3-PICO-1, PCB antenna)",
+  "app_sha256": "cf78aea86d6a786aa61be511334b11962cba873591e701b7cb9732741171822b",
+  "prelock_fail_f_khz": [
+    2120000
+  ],
+  "bands": [
+    {
+      "ok": true,
+      "ver": "1.0.1",
+      "f_khz": 1937500,
+      "pci": 156,
+      "nprb": 75,
+      "ports": 2,
+      "tdd": false,
+      "gain": 52,
+      "corr_ppb": -3211,
+      "n_frames": 128,
+      "n_valid": 128,
+      "valid_pct": 100.0,
+      "sinr_db": 15.04,
+      "cap_ms": 1270.0,
+      "pdp_noise_db": -32.69,
+      "tau_mean_ns": 7.27,
+      "tau_rms_ns": 58.57,
+      "tau_max20_ns": 189.89,
+      "bc_50_mhz": 3.609,
+      "bc_90_mhz": 1.455,
+      "taps": [
+        {
+          "ns": 0.0,
+          "m": 0.0,
+          "db": 0.0
+        }
+      ],
+      "mimo": {
+        "ports": 2,
+        "rel_db": [
+          0.0,
+          -2.96,
+          0.0,
+          0.0
+        ],
+        "skew_ns": [
+          0.0,
+          -3.59,
+          0.0,
+          0.0
+        ],
+        "skew_ambig": 0,
+        "corr": [
+          0.959,
+          0.0,
+          0.0,
+          0.0,
+          0.0,
+          0.0
+        ],
+        "eig": [
+          0.9818,
+          0.0182,
+          0.0,
+          0.0
+        ],
+        "cond_db": 17.32,
+        "eff_rank": 1.095,
+        "cap_siso": 4.976,
+        "cap_mrt": 5.573,
+        "mrt_gain": 0.597,
+        "arr_db": 1.78,
+        "xpol_mode": 0,
+        "pair_margin": 0.0,
+        "co_corr": 0.0,
+        "x_corr": 0.0
+      },
+      "dd": {
+        "k_dd_db": 6.32,
+        "k_env_db": 16.81,
+        "nu_rms_hz": 12.934,
+        "tc_50_s": 1.0,
+        "rho_1s": 0.674,
+        "dyn_det": true,
+        "dyn_hz": -10.156,
+        "dyn_ns": -86.81,
+        "dyn_snr_db": 35.7,
+        "lo_ph_rms_rad": 11.851,
+        "sym0_rms_ns": 41.768
+      }
+    },
+    {
+      "ok": true,
+      "ver": "1.0.1",
+      "f_khz": 2605000,
+      "pci": 156,
+      "nprb": 100,
+      "ports": 4,
+      "tdd": true,
+      "gain": 52,
+      "corr_ppb": -3590,
+      "n_frames": 128,
+      "n_valid": 124,
+      "valid_pct": 96.88,
+      "sinr_db": 20.02,
+      "cap_ms": 1270.0,
+      "pdp_noise_db": -34.6,
+      "tau_mean_ns": 29.29,
+      "tau_rms_ns": 79.53,
+      "tau_max20_ns": 276.69,
+      "bc_50_mhz": 1.818,
+      "bc_90_mhz": 0.708,
+      "taps": [
+        {
+          "ns": 0.0,
+          "m": 0.0,
+          "db": 0.0
+        }
+      ],
+      "mimo": {
+        "ports": 4,
+        "rel_db": [
+          0.0,
+          1.16,
+          -1.67,
+          1.87
+        ],
+        "skew_ns": [
+          0.0,
+          -2.02,
+          -2.9,
+          -2.41
+        ],
+        "skew_ambig": 0,
+        "corr": [
+          0.975,
+          0.973,
+          0.972,
+          0.971,
+          0.979,
+          0.977
+        ],
+        "eig": [
+          0.9818,
+          0.0088,
+          0.0061,
+          0.0033
+        ],
+        "cond_db": 24.78,
+        "eff_rank": 1.116,
+        "cap_siso": 4.992,
+        "cap_mrt": 7.164,
+        "mrt_gain": 2.172,
+        "arr_db": 6.56,
+        "xpol_mode": 2,
+        "pair_margin": 0.0,
+        "co_corr": 0.976,
+        "x_corr": 0.974
+      },
+      "dd": {
+        "k_dd_db": 1.07,
+        "k_env_db": 20.44,
+        "nu_rms_hz": 18.562,
+        "tc_50_s": 0.009,
+        "rho_1s": 0.027,
+        "dyn_det": true,
+        "dyn_hz": -7.812,
+        "dyn_ns": 43.4,
+        "dyn_snr_db": 44.56,
+        "lo_ph_rms_rad": 13.413,
+        "sym0_rms_ns": 42.058
+      }
+    },
+    {
+      "ok": true,
+      "ver": "1.0.1",
+      "f_khz": 2650000,
+      "pci": 156,
+      "nprb": 100,
+      "ports": 4,
+      "tdd": false,
+      "gain": 52,
+      "corr_ppb": -3780,
+      "n_frames": 128,
+      "n_valid": 94,
+      "valid_pct": 73.44,
+      "sinr_db": 10.76,
+      "cap_ms": 1270.0,
+      "pdp_noise_db": -20.16,
+      "tau_mean_ns": 202.49,
+      "tau_rms_ns": 187.58,
+      "tau_max20_ns": 710.72,
+      "bc_50_mhz": 0.891,
+      "bc_90_mhz": 0.332,
+      "taps": [
+        {
+          "ns": 0.0,
+          "m": 0.0,
+          "db": 0.0
+        },
+        {
+          "ns": 157.03,
+          "m": 47.08,
+          "db": -0.94
+        },
+        {
+          "ns": 373.95,
+          "m": 112.11,
+          "db": -1.09
+        },
+        {
+          "ns": 259.01,
+          "m": 77.65,
+          "db": -1.41
+        }
+      ],
+      "mimo": {
+        "ports": 4,
+        "rel_db": [
+          0.0,
+          -0.27,
+          0.17,
+          0.52
+        ],
+        "skew_ns": [
+          0.0,
+          -0.95,
+          118.51,
+          174.46
+        ],
+        "skew_ambig": 13,
+        "corr": [
+          0.867,
+          0.641,
+          0.541,
+          0.567,
+          0.472,
+          0.913
+        ],
+        "eig": [
+          0.7518,
+          0.1987,
+          0.0306,
+          0.0189
+        ],
+        "cond_db": 15.99,
+        "eff_rank": 2.049,
+        "cap_siso": 4.232,
+        "cap_mrt": 6.766,
+        "mrt_gain": 2.534,
+        "arr_db": 6.14,
+        "xpol_mode": 1,
+        "pair_margin": 0.334,
+        "co_corr": 0.89,
+        "x_corr": 0.555
+      },
+      "dd": {
+        "k_dd_db": -4.22,
+        "k_env_db": 11.24,
+        "nu_rms_hz": 18.707,
+        "tc_50_s": 0.007,
+        "rho_1s": 0.032,
+        "dyn_det": true,
+        "dyn_hz": 1.562,
+        "dyn_ns": 130.21,
+        "dyn_snr_db": 33.71,
+        "lo_ph_rms_rad": 4.342,
+        "sym0_rms_ns": 41.598
+      }
+    }
+  ]
+}

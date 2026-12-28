@@ -272,6 +272,60 @@ def test_2port_75prb(bin_path: str, tmpdir: Path):
     print(f"PASS test_2port_75prb (valid={r['n_valid']}/64, tau_rms={r['tau_rms_ns']:.1f}ns, bc50={r['bc_50_mhz']:.2f}MHz)")
 
 
+def test_v101_audit_regressions(bin_path: str, tmpdir: Path):
+    """Regressions from independent NoSounder v1.0.0 audit:
+    1) 3-path B_c50 oracle (1.7566 MHz analytic) after apply_delay_shift sign fix.
+    2) Static 64-frame record must not false-trigger dyn_det (Hann DC guard).
+    3) Equal-feeder near-tie 2-path skew must flag skew_ambig bit for port 2.
+    4) pair_margin and sym0_rms_ns reported cleanly."""
+    rng = np.random.default_rng(404)
+    # 1) 3-path oracle matching audit (0, 220, 740 ns; amps 1, 10^(-4/20), 10^(-9/20))
+    d_ns = np.array([0.0, 220.0, 740.0]) * 1e-9
+    p_tap = np.array([1.0, 10.0 ** (-4.0 / 10.0), 10.0 ** (-9.0 / 10.0)])
+    p_tap /= np.sum(p_tap)
+    amps = np.sqrt(p_tap)
+    df = np.linspace(0.0, 10.0e6, 20001)
+    rho = np.abs(np.sum(p_tap[:, None] * np.exp(-1j * 2.0 * np.pi * d_ns[:, None] * df[None, :]), axis=0))
+    bc50_oracle = float(df[np.argmax(rho < 0.50)]) / 1e6
+
+    for nprb in (75, 100):
+        iq_p = tmpdir / f"bc_{nprb}.bin"
+        def ch_bc(k, p, freqs):
+            if p == -1:
+                return np.ones_like(freqs, dtype=np.complex128)
+            return (amps[0] + amps[1] * np.exp(-1j * 2.0 * np.pi * freqs * d_ns[1])
+                    + amps[2] * np.exp(-1j * 2.0 * np.pi * freqs * d_ns[2]))
+        synth_burst_stack(iq_p, 64, 156, nprb, 2, 1200.0, 0.0, 26.0, ch_bc, rng)
+        r = run_analyze(bin_path, iq_p, 64, 156, nprb, 2, 1200.0, 0.0, 0.01)
+        assert r["ok"] and abs(r["bc_50_mhz"] - bc50_oracle) < 0.25, (nprb, r["bc_50_mhz"], bc50_oracle)
+        assert not r["dd"]["dyn_det"], (nprb, "static 64-frame false dyn_det", r["dd"])
+        print(f"PASS v101_bc50_and_64f_static ({nprb}PRB bc50={r['bc_50_mhz']:.3f}MHz vs oracle {bc50_oracle:.3f}MHz, dyn_det={r['dd']['dyn_det']})")
+
+    # 2) Equal-feeder near-tie 2-path skew ambiguity (0 & +144 ns, p2 path-2 gain 0.99)
+    iq_amb = tmpdir / "ambig.bin"
+    def ch_amb(k, p, freqs):
+        if p == -1:
+            return np.ones_like(freqs, dtype=np.complex128)
+        a2 = 0.99 if p == 2 else 1.00
+        return 1.0 + a2 * np.exp(-1j * 2.0 * np.pi * freqs * 144.0e-9)
+    synth_burst_stack(iq_amb, 32, 156, 100, 4, 1200.0, 0.0, 26.0, ch_amb, rng)
+    ra = run_analyze(bin_path, iq_amb, 32, 156, 100, 4, 1200.0, 0.0, 0.01)
+    assert ra["ok"] and (ra["mimo"]["skew_ambig"] & (1 << 2)) != 0, ra["mimo"]
+    print(f"PASS v101_skew_ambig (mask={ra['mimo']['skew_ambig']:#x}, skew_p2={ra['mimo']['skew_ns'][2]:.2f}ns)")
+
+    # 3) Periodic 2 ns receiver timing jitter must be visible in sym0_rms_ns
+    iq_jit = tmpdir / "jit.bin"
+    def ch_jit(k, p, freqs):
+        if p == -1:
+            return np.ones_like(freqs, dtype=np.complex128)
+        dt = 2.0e-9 * math.sin(2.0 * math.pi * 12.5 * k * 0.01)
+        return np.exp(-1j * 2.0 * np.pi * freqs * dt)
+    synth_burst_stack(iq_jit, 64, 156, 100, 2, 1200.0, 0.0, 26.0, ch_jit, rng)
+    rj = run_analyze(bin_path, iq_jit, 64, 156, 100, 2, 1200.0, 0.0, 0.01)
+    assert rj["ok"] and rj["dd"]["sym0_rms_ns"] > 0.5, rj["dd"]
+    print(f"PASS v101_sym0_jitter_metric (sym0_rms_ns={rj['dd']['sym0_rms_ns']:.3f}ns)")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bin", default="./nosounder_verify")
@@ -281,6 +335,7 @@ def main():
         test_4port_xpol_multipath(args.bin, tmp)
         test_delay_doppler(args.bin, tmp)
         test_2port_75prb(args.bin, tmp)
+        test_v101_audit_regressions(args.bin, tmp)
     print(f"ALL INDEPENDENT CHECKS PASSED for {args.bin}")
 
 

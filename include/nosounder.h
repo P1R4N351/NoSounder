@@ -13,7 +13,7 @@ extern "C" {
 #endif
 
 #define NOSOUNDER_RX_ONLY   1
-#define NOSOUNDER_VERSION   "1.0.0"
+#define NOSOUNDER_VERSION   "1.0.1"
 #define NOSOUNDER_N_FRAMES  128
 #define NOSOUNDER_BURST_LEN 7680
 #define NOSOUNDER_CIR_NFFT  2048
@@ -43,6 +43,8 @@ typedef struct {
 	float   mrt_gain_bps_hz;
 	float   array_gain_db;
 	uint8_t xpol_pair_mode; /* 0=N/A, 1=(0,1)+(2,3), 2=(0,2)+(1,3), 3=(0,3)+(1,2) */
+	uint8_t skew_ambig_mask;/* bit p=1 if port p PDP has a secondary peak within 1.5 dB */
+	float   pair_margin;    /* winning minus runner-up pairing correlation */
 	float   co_pol_corr;
 	float   x_pol_corr;
 } nosounder_mimo_t;
@@ -58,6 +60,7 @@ typedef struct {
 	float top_dyn_snr_db;
 	bool  dyn_detected;
 	float lo_phase_rms_rad;
+	float sym0_rms_ns;
 } nosounder_dd_t;
 
 typedef struct {

@@ -13,11 +13,13 @@
 #include "nosounder.h"
 #include "nvs_flash.h"
 #include "sdr_os.h"
+#include "watcher_trial.h"
 
 #define APP_FRAME_CYC     2400000ULL
 #define APP_SPAN_LEAD_US  50U
 #define APP_BURST_LEAD_US 30U
 #define APP_WAIT_US       6000U
+#define APP_FULL_JSON_SZ  32768
 
 static const uint32_t g_bands[4] = { 2120000U, 1937500U, 2605000U, 2650000U };
 
@@ -28,7 +30,19 @@ typedef struct {
 	int16_t        *span_iq40;
 	double         *leads;
 	uint8_t        *burst_ok;
+	char           *full_json;
+	size_t          full_pos;
 } app_ctx_t;
+
+#if defined(SDR_BOARD_WATCHER) && SDR_BOARD_WATCHER
+static void jcat(app_ctx_t *ctx, const char *s)
+{
+	if (!ctx || !ctx->full_json || !s || ctx->full_pos + 1U >= APP_FULL_JSON_SZ) return;
+	const size_t rem = APP_FULL_JSON_SZ - ctx->full_pos;
+	const int w = snprintf(ctx->full_json + ctx->full_pos, rem, "%s", s);
+	if (w > 0) ctx->full_pos += ((size_t)w < rem) ? (size_t)w : (rem - 1U);
+}
+#endif
 
 static void *psram_calloc(size_t n, size_t sz)
 {
@@ -227,15 +241,15 @@ static float record_bursts_100hz(app_ctx_t *ctx, uint64_t sf0_cyc, uint64_t fcyc
 	return (n_cap > 1) ? (float)((double)(t_rec1 - t_rec0) / 240000.0) : 0.0f;
 }
 
-static void run_band(app_ctx_t *ctx, uint32_t f_khz)
+static bool run_band(app_ctx_t *ctx, uint32_t f_khz, int out_cnt)
 {
 	novsa_cell_t cell; uint64_t sf0_cyc = 0ULL; int32_t ppb = 0;
-	if (!lock_lte(ctx, f_khz, &cell, &sf0_cyc, &ppb)) return;
+	if (!lock_lte(ctx, f_khz, &cell, &sf0_cyc, &ppb)) return false;
 	const uint64_t fcyc = (uint64_t)((int64_t)APP_FRAME_CYC * (1000000000LL + ppb) / 1000000000LL);
 	float cfo = 0.0f; int gain = 0;
 	if (!prelock_band(ctx, f_khz, &cell, &sf0_cyc, fcyc, &cfo, &gain)) {
 		sdr_console_printf("[NOSOUNDER] PRELOCK_FAIL f=%lu\n", (unsigned long)f_khz);
-		return;
+		return false;
 	}
 	int n_cap = 0;
 	const float cap_ms = record_bursts_100hz(ctx, sf0_cyc, fcyc, &n_cap);
@@ -257,30 +271,82 @@ static void run_band(app_ctx_t *ctx, uint32_t f_khz)
 			   (unsigned long)f_khz, n_cap, res.n_valid, (double)cap_ms,
 			   (double)res.tau_rms_ns, (double)res.bc_50_mhz, (unsigned)res.mimo.xpol_pair_mode);
 	sdr_console_printf("NOSOUNDER_BAND_JSON=%s\n", json);
+#if defined(SDR_BOARD_WATCHER) && SDR_BOARD_WATCHER
+	if (out_cnt > 0) jcat(ctx, ",");
+	jcat(ctx, json);
+#else
+	(void)out_cnt;
+#endif
+	return true;
+}
+
+static bool alloc_ctx(app_ctx_t *ctx)
+{
+	memset(ctx, 0, sizeof(*ctx));
+	ctx->ws = (nosounder_ws_t *)psram_calloc(1U, sizeof(*ctx->ws));
+	ctx->raw_bursts = (uint32_t *)psram_calloc((size_t)NOSOUNDER_N_FRAMES * NOSOUNDER_BURST_LEN, sizeof(uint32_t));
+	ctx->span_words = (uint32_t *)psram_calloc(ESP_SDR_RX_SPAN_MAX, sizeof(uint32_t));
+	ctx->span_iq40 = (int16_t *)psram_calloc(ESP_SDR_RX_SPAN_MAX * 2U, sizeof(int16_t));
+	ctx->leads = (double *)psram_calloc(NOSOUNDER_N_FRAMES, sizeof(double));
+	ctx->burst_ok = (uint8_t *)psram_calloc(NOSOUNDER_N_FRAMES, sizeof(uint8_t));
+#if defined(SDR_BOARD_WATCHER) && SDR_BOARD_WATCHER
+	ctx->full_json = (char *)psram_calloc(APP_FULL_JSON_SZ, sizeof(char));
+	if (!ctx->full_json) return false;
+#endif
+	return ctx->ws && ctx->raw_bursts && ctx->span_words &&
+	       ctx->span_iq40 && ctx->leads && ctx->burst_ok;
 }
 
 void app_main(void)
 {
+#if defined(SDR_BOARD_WATCHER) && SDR_BOARD_WATCHER
+	wt_ctx_t trial;
+	if (!watcher_trial_preflight(&trial)) return;
+#else
 	esp_err_t err = nvs_flash_init();
 	if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
 		(void)nvs_flash_erase();
 		(void)nvs_flash_init();
 	}
+#endif
 	sdr_os_init();
-	if (esp_sdr_init() != 0) { sdr_console_printf("[NOSOUNDER] esp_sdr_init failed\n"); return; }
+	if (esp_sdr_init() != 0) {
+		sdr_console_printf("[NOSOUNDER] esp_sdr_init failed\n");
+#if defined(SDR_BOARD_WATCHER) && SDR_BOARD_WATCHER
+		watcher_trial_finish(&trial, "nosounder_fw", "nosounder", NULL,
+				     "{\"app\":\"nosounder_fw\",\"ok\":false,\"reason\":\"sdr_init\"}");
+#endif
+		return;
+	}
 	app_ctx_t ctx;
-	ctx.ws = (nosounder_ws_t *)psram_calloc(1U, sizeof(*ctx.ws));
-	ctx.raw_bursts = (uint32_t *)psram_calloc((size_t)NOSOUNDER_N_FRAMES * NOSOUNDER_BURST_LEN, sizeof(uint32_t));
-	ctx.span_words = (uint32_t *)psram_calloc(ESP_SDR_RX_SPAN_MAX, sizeof(uint32_t));
-	ctx.span_iq40 = (int16_t *)psram_calloc(ESP_SDR_RX_SPAN_MAX * 2U, sizeof(int16_t));
-	ctx.leads = (double *)psram_calloc(NOSOUNDER_N_FRAMES, sizeof(double));
-	ctx.burst_ok = (uint8_t *)psram_calloc(NOSOUNDER_N_FRAMES, sizeof(uint8_t));
-	if (!ctx.ws || !ctx.raw_bursts || !ctx.span_words || !ctx.span_iq40 || !ctx.leads || !ctx.burst_ok) {
-		sdr_console_printf("[NOSOUNDER] OOM\n"); return;
+	if (!alloc_ctx(&ctx)) {
+		sdr_console_printf("[NOSOUNDER] OOM\n");
+#if defined(SDR_BOARD_WATCHER) && SDR_BOARD_WATCHER
+		watcher_trial_finish(&trial, "nosounder_fw", "nosounder", NULL,
+				     "{\"app\":\"nosounder_fw\",\"ok\":false,\"reason\":\"oom\"}");
+#endif
+		return;
 	}
 	nosounder_ws_init(ctx.ws);
 	vTaskDelay(pdMS_TO_TICKS(1000));
 	sdr_console_printf("[NOSOUNDER] v" NOSOUNDER_VERSION " receive-only 100 Hz 4-port MIMO sounder ready\n");
-	for (int i = 0; i < 4; i++) run_band(&ctx, g_bands[i]);
+#if defined(SDR_BOARD_WATCHER) && SDR_BOARD_WATCHER
+	jcat(&ctx, "{\"v\":\"" NOSOUNDER_VERSION "\",\"app\":\"nosounder_fw\",\"bands\":[");
+#endif
+	int bands_ok = 0;
+	for (int i = 0; i < 4; i++) {
+#if defined(SDR_BOARD_WATCHER) && SDR_BOARD_WATCHER
+		if (watcher_trial_deadline_reached(&trial)) break;
+#endif
+		if (run_band(&ctx, g_bands[i], bands_ok)) bands_ok++;
+	}
 	sdr_console_printf("[NOSOUNDER] DONE\n");
+#if defined(SDR_BOARD_WATCHER) && SDR_BOARD_WATCHER
+	jcat(&ctx, "]}\n");
+	char sum[256];
+	(void)snprintf(sum, sizeof(sum),
+		       "{\"app\":\"nosounder_fw\",\"v\":\"" NOSOUNDER_VERSION "\",\"seq\":%lu,\"ok\":true,\"bands_ok\":%d,\"reason\":\"done\"}",
+		       (unsigned long)trial.seq, bands_ok);
+	watcher_trial_finish(&trial, "nosounder_fw", "nosounder", ctx.full_json, sum);
+#endif
 }

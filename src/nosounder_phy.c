@@ -196,7 +196,7 @@ static void apply_delay_shift(float *hr, float *hi, int nprb, int pci,
 	const int shift = (v + (pci % 6)) % 6;
 	const int n_crs = 2 * nprb;
 	for (int m = 0; m < n_crs; m++) {
-		const double phi = NS_TWO_PI * crs_sc_hz(6 * m + shift, nprb) * dt_s;
+		const double phi = -NS_TWO_PI * crs_sc_hz(6 * m + shift, nprb) * dt_s;
 		const float cp = (float)cos(phi), sp = (float)sin(phi);
 		const float r = hr[m], i = hi[m];
 		hr[m] = r * cp - i * sp;
