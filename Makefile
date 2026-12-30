@@ -37,3 +37,9 @@ check: all
 
 clean:
 	rm -f $(OBJS) nosounder_verify nosounder_verify_asan
+
+.PHONY: tx_test
+tx_test:
+	$(CC) -std=c11 -O1 -g -Wall -Wextra -Werror -Wpedantic -Wconversion -Wshadow -fsanitize=address,undefined -Iinclude src/softsim_gate.c src/nosounder_bidir.c tests/test_tx_variant.c -lm -o /tmp/NoSounder_tx_test
+	/tmp/NoSounder_tx_test
+	rm -f /tmp/NoSounder_tx_test
